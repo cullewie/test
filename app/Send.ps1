@@ -13,5 +13,9 @@ function Send-TestFiles([string]$Session, [string[]]$Files) {
     } finally { $zip.Dispose() }
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $headers = @{ 'X-Cullewie-Kind' = 'apps'; 'X-Cullewie-Version' = 'cs2test'; 'X-Cullewie-Session' = "cs2test-$Session" }
-    (Invoke-RestMethod 'https://cullewie-logs.cullewie.workers.dev/upload' -Method Post -Headers $headers -Body $memory.ToArray() -ContentType 'application/zip' -TimeoutSec 30).id
+    # three tries: right after a restart the network may not be ready
+    foreach ($try in 1..3) {
+        try { return (Invoke-RestMethod 'https://cullewie-logs.cullewie.workers.dev/upload' -Method Post -Headers $headers -Body $memory.ToArray() -ContentType 'application/zip' -TimeoutSec 30).id }
+        catch { if ($try -eq 3) { throw }; Start-Sleep -Seconds 5 }
+    }
 }
