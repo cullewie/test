@@ -1,5 +1,5 @@
 ﻿# A set of Windows and driver values that this PC does not have, tested in parts and all together ($Test = 'PAKET'). Every part needs a restart.
-# Left out: what the test cannot show (privacy, TCP, USB idle, sound, crosshair) and what lowers security (CPU mitigations off, SmartScreen off).
+# Left out: what the test cannot show (privacy, TCP, USB idle, sound, crosshair) and SmartScreen off.
 
 $PaketOff = 'useplatformtick', 'disabledynamictick'
 $PaketFile = 'AYAR_GERI_AL.reg'
@@ -20,6 +20,8 @@ function Get-PaketItems {
     New-PaketItem 'CEKIRDEK' $games 'Clock Rate' 10000
     New-PaketItem 'CEKIRDEK' $games 'SFIO Priority' 'High' 'String'
     New-PaketItem 'CEKIRDEK' 'HKCU:\System\GameConfigStore' 'GameDVR_EFSEFeatureFlags' 0
+    # Spectre variant 2 and Meltdown mitigations off, for the time of the measurement only
+    foreach ($n in 'FeatureSettingsOverride', 'FeatureSettingsOverrideMask') { New-PaketItem 'YAMA' "$control\Session Manager\Memory Management" $n 3 }
     foreach ($n in 'ExitLatency', 'ExitLatencyCheckEnabled', 'Latency', 'LatencyToleranceDefault', 'LatencyToleranceFSVP', 'LatencyTolerancePerfOverride', 'LatencyToleranceScreenOffIR', 'RtlCapabilityCheckLatency') { New-PaketItem 'DPC' "$control\Power" $n 1 }
     foreach ($n in 'DefaultD3TransitionLatencyActivelyUsed', 'DefaultD3TransitionLatencyIdleLongTime', 'DefaultD3TransitionLatencyIdleMonitorOff', 'DefaultD3TransitionLatencyIdleNoContext', 'DefaultD3TransitionLatencyIdleShortTime', 'DefaultD3TransitionLatencyIdleVeryLongTime',
         'DefaultLatencyToleranceIdle0', 'DefaultLatencyToleranceIdle0MonitorOff', 'DefaultLatencyToleranceIdle1', 'DefaultLatencyToleranceIdle1MonitorOff', 'DefaultLatencyToleranceMemory', 'DefaultLatencyToleranceNoContext', 'DefaultLatencyToleranceNoContextMonitorOff',
@@ -103,7 +105,7 @@ function Write-PaketFile {
 function Remove-PaketFile { Remove-Item -LiteralPath (Get-PaketFile) -Force -ErrorAction SilentlyContinue }
 
 function Get-PaketOptions($Paket) {
-    $parts = [ordered]@{ CEKIRDEK = 'Çekirdek değerleri'; DPC = 'DPC-ISR değerleri'; NVIDIA = 'NVIDIA preemption + MPO kapalı' }
+    $parts = [ordered]@{ CEKIRDEK = 'Çekirdek değerleri'; DPC = 'DPC-ISR değerleri'; NVIDIA = 'NVIDIA preemption + MPO kapalı'; YAMA = 'CPU güvenlik yamaları kapalı' }
     if (@($Paket.Boot).Count) { $parts['ZAMAN'] = 'Zamanlayıcı (bcdedit)' }
     New-Option 'PAKET' 'Hepsi birden' @{ T = 'paket'; V = @($parts.Keys) } -Restart
     foreach ($p in $parts.Keys) { New-Option 'PAKET' $parts[$p] @{ T = 'paket'; V = @($p) } -Restart }
