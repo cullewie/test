@@ -39,6 +39,7 @@ function Read-Answer($Question) {
 . (Join-Path $PSScriptRoot 'Measure.ps1')
 . (Join-Path $PSScriptRoot 'Settings.ps1')
 . (Join-Path $PSScriptRoot 'Paket.ps1')
+. (Join-Path $PSScriptRoot 'Parts.ps1')
 . (Join-Path $PSScriptRoot 'Check.ps1')
 . (Join-Path $PSScriptRoot 'Report.ps1')
 . (Join-Path $PSScriptRoot 'Change.ps1')
@@ -151,6 +152,7 @@ function Invoke-Step($Item, $Option) {
 # Returns $true when everything is measured, $false when the PC restarts first or the user has to change a setting.
 function Invoke-Queue {
     while ($State.Queue.Count) {
+        Update-Parts
         $item = $State.Queue[0]
         if ($item.Key -eq '!') { return $false }
         if ($item.Key -eq '?') {
@@ -225,13 +227,15 @@ function Complete-Run {
 function New-Run($Groups, $Original) {
     $script:Options = @(Get-Options $Original | Where-Object { $Groups -contains $_.Group })
     if (-not $Options.Count) { Write-Host 'Bu grupta denenecek seçenek yok' -ForegroundColor Yellow; return }
-    $restarts = @($Options | Where-Object { $_.Restart }).Count
+    # the parts join the queue later, see Parts.ps1
+    $first = @($Options | Select-Object -First 1)
+    $restarts = @($first | Where-Object { $_.Restart }).Count
     Write-Host ''
     foreach ($g in $GroupNames.Keys) {
         $names = @($Options | Where-Object { $_.Group -eq $g } | ForEach-Object { $_.Key })
-        if ($names.Count) { Write-Host ($GroupNames[$g] + ', sırayla: ') -ForegroundColor Cyan -NoNewline; Write-Host ($names -join ', ') }
+        if ($names.Count) { Write-Host ($GroupNames[$g] + ': ') -ForegroundColor Cyan -NoNewline; Write-Host ($names[0] + '. Kazanç çıkarsa tek tek: ' + (@($names | Select-Object -Skip 1) -join ', ')) }
     }
-    Write-Host ('Her seçenek denendikten sonra ayar ilk değerine döner. Süre yaklaşık ' + (Format-Duration (Get-Minutes $Options)) + $(if ($restarts) { ', bilgisayar ' + ($restarts + 1) + ' kez kendiliğinden yeniden başlar' }) + '.')
+    Write-Host ('Her seçenek denendikten sonra ayar ilk değerine döner. Süre yaklaşık ' + (Format-Duration (Get-Minutes $first)) + $(if ($restarts) { ', bilgisayar ' + ($restarts + 1) + ' kez kendiliğinden yeniden başlar' }) + '.')
     Write-Host 'CS2 kendiliğinden açılıp kapanır. Test bitene kadar fareye ve klavyeye dokunma.' -ForegroundColor Yellow
     if ((Read-Host 'Başlamak için E yaz') -ne 'E') { Write-Host 'Vazgeçildi, hiçbir ayar değişmedi'; return }
     Assert-NoFaceit; Assert-Console
@@ -246,7 +250,7 @@ function New-Run($Groups, $Original) {
         Reference = ''; Failures = 0; Boot = (Get-BootTime); BootSet = ''; Next = ''; Restarting = $false
     }
     $script:Options = @(Get-Options $State.Original | Where-Object { $Groups -contains $_.Group })
-    $State.Queue = New-List (New-Queue $Options)
+    $State.Queue = New-List (New-Queue @($Options | Select-Object -First 1))
     Backup-Settings
     Save-State
     Register-Continue
