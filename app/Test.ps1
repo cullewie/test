@@ -40,6 +40,7 @@ function Read-Answer($Question) {
 . (Join-Path $PSScriptRoot 'Settings.ps1')
 . (Join-Path $PSScriptRoot 'Paket.ps1')
 . (Join-Path $PSScriptRoot 'Parts.ps1')
+. (Join-Path $PSScriptRoot 'Send.ps1')
 . (Join-Path $PSScriptRoot 'Check.ps1')
 . (Join-Path $PSScriptRoot 'Report.ps1')
 . (Join-Path $PSScriptRoot 'Change.ps1')
@@ -119,6 +120,11 @@ function Restart-For($Key) {
     if ($LASTEXITCODE -ne 0) { $script:Restarting = $false; throw "bilgisayar yeniden başlatılamadı (shutdown $LASTEXITCODE)" }
 }
 
+# Sent between the measurements only, when CS2 is closed. Without a connection the test goes on.
+function Send-Progress([string]$Zip = '') {
+    try { $null = Send-TestFiles $State.Id @(@((Join-Path $Work 'gunluk.txt'), $Zip) | Where-Object { $_ }); $true } catch { $false }
+}
+
 function Invoke-Step($Item, $Option) {
     Assert-NoFaceit
     $Item.Tries++; $State.Boot = Get-BootTime
@@ -148,6 +154,7 @@ function Invoke-Step($Item, $Option) {
         }
     }
     Save-State
+    $null = Send-Progress
 }
 # Returns $true when everything is measured, $false when the PC restarts first or the user has to change a setting.
 function Invoke-Queue {
@@ -187,7 +194,7 @@ function Start-Run {
         Wait-Boot
         Set-CapFrameXConfig
         $done = Invoke-Queue
-    } catch { Write-Log ('DURDU: ' + (Get-Message $_)) Red }
+    } catch { Write-Log ('DURDU: ' + (Get-Message $_)) Red; $null = Send-Progress }
     finally {
         if (-not $Restarting) {
             try { Restore-Pc; if (-not (Test-ChangeRun)) { Write-Log 'Bütün ayarlar ilk değerinde' Green } } catch { Write-Log ('UYARI: ' + (Get-Message $_) + '. Komutu yeniden çalıştırınca yeniden denenir') Red }
@@ -212,6 +219,7 @@ function Complete-Run {
         $zip = Write-Report $rows
         Write-Host 'BİTTİ. Sonuç masaüstünde:' -ForegroundColor Green
         Write-Host $zip -ForegroundColor Yellow
+        if (Send-Progress (Join-Path ([Environment]::GetFolderPath('Desktop')) $zip)) { Write-Host 'Sonuç Cloudflare''a gönderildi' -ForegroundColor Green }
         # with Clean.ps1 the result comes back after a restart, until the window is closed and has cleaned up
         $script:Zip = $zip
         if ($Window) {
