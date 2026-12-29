@@ -47,6 +47,7 @@ function Write-Report($Rows) {
     }
     # its option is measured in one session only
     if (Test-BothRun) { $data.TekOturum = $true }
+    if (Test-PlainRun) { $data.Duz = $true }
     if (Test-ChangeRun) {
         $data.Degisim = $true; $data.BiosOkundu = [bool]($State.Before.Pc.Hex -and $State.After -and $State.After.Pc.Hex); $data.Degisen = @(Get-Changes)
         if ($State.After) { $data.BilgisayarSonra = @($State.After.Pc.Lines) }

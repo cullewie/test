@@ -47,6 +47,7 @@ function Read-Answer($Question) {
 . (Join-Path $PSScriptRoot 'Cores.ps1')
 . (Join-Path $PSScriptRoot 'Both.ps1')
 . (Join-Path $PSScriptRoot 'Switch.ps1')
+. (Join-Path $PSScriptRoot 'Plain.ps1')
 if (-not ('Cs2Test.Keys' -as [type])) { Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Native.cs'))) -IgnoreWarnings }
 
 $GroupNames = [ordered]@{ NVIDIA = 'NVIDIA ayarları'; WINDOWS = 'Windows ayarları'; CS2 = 'CS2 ayarları'; OC = 'Ekran kartı hız aşırtma' }
@@ -107,7 +108,7 @@ function Get-Minutes($Options) {
     $sessions * $MinutesPerSession + $(if ($restarts) { ($restarts + 1) * $MinutesPerRestart } else { 0 })
 }
 function Get-Remaining {
-    if (Test-BothRun) { return 8 }
+    if ((Test-BothRun) -or (Test-PlainRun)) { return 8 }
     if (Test-SwitchRun) { return [math]::Max(0, [math]::Min($State.Queue.Count * (Get-SwitchMinutes), ($State.Until - (Get-Date)).TotalMinutes)) }
     $keys = @($State.Queue | Where-Object { '?', '!' -notcontains $_.Key } | ForEach-Object { $_.Key })
     $restarts = @($Options | Where-Object { $_.Restart -and $keys -contains $_.Key }).Count
@@ -122,7 +123,7 @@ function Restart-For($Key) {
     if (Test-SwitchRun) { $State.Used = $false }
     Save-State
     Register-Continue
-    Write-Log ('YENİDEN BAŞLATILIYOR: ' + $(if ($Key) { $Key } else { 'ilk değerler' }) + '. Oturum açılınca test kendiliğinden devam eder') Yellow
+    Write-Log ('YENİDEN BAŞLATILIYOR' + $(if ($Key) { ": $Key" } elseif (-not (Test-PlainRun)) { ': ilk değerler' }) + '. Oturum açılınca test kendiliğinden devam eder') Yellow
     $script:Restarting = $true
     shutdown.exe /r /t $(if ((Test-BothRun) -or (Test-SwitchRun)) { 5 } else { 15 }) | Out-Null
     if ($LASTEXITCODE -ne 0) { $script:Restarting = $false; throw "bilgisayar yeniden başlatılamadı (shutdown $LASTEXITCODE)" }
@@ -225,10 +226,12 @@ function Start-Run {
 # Writes the report and removes the working folder.
 function Complete-Run {
     Restore-Pc
-    if ((Test-BothRun) -and $State.Results.Count) { foreach ($x in Get-Earlier) { $null = $State.Results.Add($x) } }
+    $earlier = @(if (Test-BothRun) { Get-Earlier } elseif (Test-PlainRun) { Get-Earlier 'onceki-yama.json' | Where-Object { $_.Key -eq $Control.Key } })
+    if ($State.Results.Count) { foreach ($x in $earlier) { $null = $State.Results.Add($x) } }
     if (@($State.Results | Where-Object { $_.Key -eq $Control.Key }).Count) {
         $rows = @(Get-Rows)
         if (Test-BothRun) { Show-Both $rows }
+        elseif (Test-PlainRun) { Show-Plain $rows }
         elseif (Test-SwitchRun) { Show-Switch $rows }
         elseif ((Test-ChangeRun) -or @($State.Groups) -contains 'MASKE') { Show-Comparison $rows }
         else {
@@ -286,7 +289,7 @@ function New-Run($Groups, $Original) {
 }
 function Resume-Run {
     if (Test-Waiting) { Use-ChangeOptions; Wait-Change; return }
-    if (Test-ChangeRun) { Use-ChangeOptions } else { $script:Options = @(Get-Options $State.Original | Where-Object { @($State.Groups) -contains $_.Group }) }
+    if (Test-ChangeRun) { Use-ChangeOptions } elseif (Test-PlainRun) { Use-PlainOptions } else { $script:Options = @(Get-Options $State.Original | Where-Object { @($State.Groups) -contains $_.Group }) }
     $restarted = [math]::Abs(((Get-BootTime) - $State.Boot).TotalSeconds) -gt 60
     if ($restarted -and $State.Restarting) { $State.BootSet = $State.Next; $State.Restarting = $false; $State.Boot = Get-BootTime; Save-State; if ($Continue) { Start-Run; return } }
     # after an unplanned restart it is not known which values Windows started with: the next measurement restarts the PC first
@@ -294,8 +297,11 @@ function Resume-Run {
     $State.Restarting = $false; $State.Boot = Get-BootTime
     Restore-Pc
     Save-State
+    if (Test-PlainRun) { Write-Log 'Test yarıda kaldı: pencere ya da bilgisayar kapandı' Red; $null = Send-Progress }
     $text = 'Yarım kalan test var: ' + $State.Date + ', ' + $State.Results.Count + ' ölçüm bitti, kalan yaklaşık ' + (Format-Duration (Get-Remaining)) + '.' + $(if (-not (Test-ChangeRun)) { ' Bütün ayarlar ilk değerinde.' })
     if ($Continue) { Write-Host ('Test bitmeden pencere kapandı ya da bilgisayar yeniden başladı. ' + $text + ' Devam etmek için komutu yeniden çalıştır') -ForegroundColor Yellow; Show-RestartNote; return }
+    # one session only: it starts over
+    if (Test-PlainRun) { Remove-Item -LiteralPath $Work -Recurse -Force; New-PlainRun (Read-Settings); return }
     Write-Host $text -ForegroundColor Yellow
     $a = Read-Answer 'D: devam et   B: bitir ve biten ölçümlerin raporunu yaz'
     if ($a -eq 'D') {
@@ -334,6 +340,7 @@ function Show-Menu {
         if ($p -eq 'MASKE') { New-CoreRun $original; return }
         if ($p -eq 'IKISI') { New-BothRun $original; return }
         if ($p -eq 'YAMA') { New-SwitchRun $original; return }
+        if ($p -eq 'DUZ') { New-PlainRun $original; return }
         if ($p -eq 'HEPSI') { $groups = @($GroupNames.Keys) } elseif ($GroupNames.Contains($p)) { $groups += $p } else { Write-Host "Bilinmeyen seçim: $p" -ForegroundColor Yellow; return }
     }
     if ($groups.Count) { New-Run $groups $original }
@@ -373,8 +380,8 @@ if (-not $Restarting -and -not (Test-Path -LiteralPath $StateFile)) {
     Start-Process (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList "-NoLogo -NoProfile -ExecutionPolicy Bypass -File `"$CleanFile`" -Own" -WindowStyle Hidden
 }
 if ($Continue -and -not $Restarting) {
-    # a finished test closes its window: the user is away
-    if ((Test-SwitchRun) -and $Zip) { }
+    # a finished YAMA test closes its window: the user is away
+    if ((Test-SwitchRun) -and -not (Test-PlainRun) -and $Zip) { }
     elseif (-not (Test-BothRun)) { $null = Read-Host 'Pencereyi kapatmak için Enter' }
     # Clean.ps1 needs some seconds after this window is closed
     elseif ((Read-Host 'Yamaları geri açmak için R yaz, bilgisayar yeniden başlar. Pencereyi kapatmak için Enter') -eq 'R') { shutdown.exe /r /t 10 | Out-Null }

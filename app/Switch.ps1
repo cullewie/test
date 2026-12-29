@@ -6,7 +6,7 @@ $SwitchOrder = 0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0
 # kalici.ps1 keeps CS2 off core 0 with this task. It rests during the test: here CS2 runs on all cores.
 $CoreTaskName = 'cullewie-cs2'
 
-function Test-SwitchRun { $State -and @($State.Groups) -contains 'YAMA' }
+function Test-SwitchRun { (Test-PlainRun) -or ($State -and @($State.Groups) -contains 'YAMA') }
 function Get-Until { $t = (Get-Date).Date + [TimeSpan]$env:CS2TEST_UNTIL; if ($t -lt (Get-Date)) { $t.AddDays(1) } else { $t } }
 # Average of the sessions so far, with restarts and failures
 function Get-SwitchMinutes { if ($State.Results.Count) { ((Get-Date) - $State.Started).TotalMinutes / $State.Results.Count } else { 9.5 } }
@@ -78,27 +78,31 @@ function Measure-Switch($Option, $File) {
 
 function Show-Switch($Rows) { $script:Before = $Control; $script:After = $Options[0]; Show-Comparison $Rows }
 
-function New-SwitchRun($Original) {
-    $script:Options = @(Get-Options $Original | Where-Object { $_.Group -eq 'YAMA' })
-    $until = Get-Until
-    if ((Get-Date).AddMinutes(45) -gt $until) { throw ('saat ' + $until.ToString('HH:mm') + ' sınırına kadar süre yetmiyor, en az 45 dakika gerekli') }
-    Write-Host ''
-    Write-Host ('CPU güvenlik yamaları açıkken ve kapalıyken sırayla ölçülür. Her ölçümden önce bilgisayar yeniden başlar. En geç ' + $until.ToString('HH:mm') + ' biter.')
+# Measures the options with these keys in turns, each after a restart of its own, until $Until at the latest
+function Start-SwitchRun($Original, $Group, $Keys, $Until) {
     Write-Host 'Gerisi kendiliğinden olur. Test bitene kadar fareye ve klavyeye dokunma.' -ForegroundColor Yellow
     Assert-NoFaceit; Assert-Console
     Install-CapFrameX
     foreach ($d in $Work, (Join-Path $Work 'kayit')) { $null = New-Item -ItemType Directory -Force $d }
     Close-Program cs2
     Write-Log 'Bilgisayarın durumu okunuyor'
-    $queue = foreach ($i in $SwitchOrder) { New-Step @($Control, $Options[0])[$i].Key }
     $script:State = [pscustomobject]@{
-        Id = (Get-Date -Format 'MMdd-HHmm'); Date = (Get-Date -Format 'dd.MM.yyyy HH:mm'); Groups = @('YAMA'); Original = $Original; Pc = (Get-PcState $Original)
-        Queue = (New-List $queue); Results = (New-List @()); Skipped = (New-List @())
+        Id = (Get-Date -Format 'MMdd-HHmm'); Date = (Get-Date -Format 'dd.MM.yyyy HH:mm'); Groups = @($Group); Original = $Original; Pc = (Get-PcState $Original)
+        Queue = (New-List @($Keys | ForEach-Object { New-Step $_ })); Results = (New-List @()); Skipped = (New-List @())
         Reference = @(Get-Earlier)[0].Recordings[0].Series; Failures = 0; Boot = (Get-BootTime); BootSet = ''; Next = ''; Restarting = $false
-        Until = $until; Started = (Get-Date); Used = $true; CoreTask = $false
+        Until = $Until; Started = (Get-Date); Used = $true; CoreTask = $false
     }
     Write-Log ('Karşılaştırılan: ' + $Options[0].Key + '. Windows yamaları şu an: ' + (Get-Mitigation))
     Backup-Settings
     Save-State
     Start-Run
+}
+
+function New-SwitchRun($Original) {
+    $script:Options = @(Get-Options $Original | Where-Object { $_.Group -eq 'YAMA' })
+    $until = Get-Until
+    if ((Get-Date).AddMinutes(45) -gt $until) { throw ('saat ' + $until.ToString('HH:mm') + ' sınırına kadar süre yetmiyor, en az 45 dakika gerekli') }
+    Write-Host ''
+    Write-Host ('CPU güvenlik yamaları açıkken ve kapalıyken sırayla ölçülür. Her ölçümden önce bilgisayar yeniden başlar. En geç ' + $until.ToString('HH:mm') + ' biter.')
+    Start-SwitchRun $Original 'YAMA' @(foreach ($i in $SwitchOrder) { @($Control, $Options[0])[$i].Key }) $until
 }

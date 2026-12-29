@@ -185,7 +185,7 @@ if (D.Degisim) {
     if (D.Degisen.length) $("changed").append(line("th", ["Ayar", "Önce", "Sonra", "Yer"]), ...D.Degisen.map(d => line("td", [d.Name, d.Before, d.After, d.Menu])));
   }
 } else {
-$("result").append(el("h2", {}, twice.length ? "Ortalamada mevcut ayarlardan iyi çıkan: " + twice.map(r => r.Key).join(", ") : "Ortalamada mevcut ayarlardan iyi çıkan seçenek yok"));
+$("result").append(el("h2", {}, D.Duz ? others[0].Key + ", öncekine göre: " + others[0].Verdict : twice.length ? "Ortalamada mevcut ayarlardan iyi çıkan: " + twice.map(r => r.Key).join(", ") : "Ortalamada mevcut ayarlardan iyi çıkan seçenek yok"));
 $("result").append(el("p", { class: "muted" }, others.length + " seçenek: " + ["daha iyi", "fark yok", "daha kötü", "karışık"].filter(count).map(v => count(v) + " " + v).join(", ") + ". Karar PC gecikmesine ve kareden kareye farka göre verilir. Sayılan en küçük fark: gecikmede %" + num(Math.min(...others.map(r => r.LatencyLimit)), 1) + ", kareden kareye farkta %" + num(Math.min(...others.map(r => r.StepLimit)), 1) + "."));
 }
 const groups = Object.keys(D.Gruplar).filter(g => others.some(r => r.Group === g));

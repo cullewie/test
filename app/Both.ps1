@@ -2,7 +2,7 @@
 # Each of the two alone was measured before. onceki.json holds those recordings and the ones with the current settings.
 
 function Test-BothRun { $State -and @($State.Groups) -contains 'IKISI' }
-function Get-Earlier { foreach ($x in (ConvertFrom-Json ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'onceki.json'))))) { $x } }
+function Get-Earlier($File = 'onceki.json') { foreach ($x in (ConvertFrom-Json ([IO.File]::ReadAllText((Join-Path $PSScriptRoot $File))))) { $x } }
 
 # The first run warms CS2 up as in the other tests. Here it is recorded too, with all cores: the mitigations alone.
 function Measure-Both($Option, $File) {
