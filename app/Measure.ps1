@@ -216,6 +216,7 @@ function Get-Trace($Seconds, $Summary) {
 
 # One session: CS2 opens, a warm-up run with the DPC/ISR trace, two recordings, CS2 closes.
 function Invoke-Session($Option, $File) {
+    if (Test-BothRun) { return Measure-Both $Option $File }
     Assert-NoFaceit
     Start-Steam
     Start-CapFrameX

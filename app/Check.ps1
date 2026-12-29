@@ -41,22 +41,24 @@ function Get-NvTexts($Values) {
 # What Windows shows as the CPU speed, in GHz
 function Get-ShownClock($Base) { $p = Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation | Where-Object { $_.Name -eq '_Total' }; [double]$p.PercentProcessorPerformance * $Base / 100 }
 
-function Get-PcState($Original) {
+# -Quick: without the measured clock, which takes 10 seconds
+function Get-PcState($Original, [switch]$Quick) {
     $lines = @()
     $os = Get-CimInstance Win32_OperatingSystem; $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
     $board = (Get-CimInstance Win32_BaseBoard).Product; $bios = (Get-CimInstance Win32_BIOS).SMBIOSBIOSVersion
     $ram = @(Get-CimInstance Win32_PhysicalMemory); $screen = Get-CimInstance Win32_VideoController | Where-Object { $_.CurrentRefreshRate } | Select-Object -First 1
     $base = $cpu.MaxClockSpeed / 1000; $step = [int]($cpu.NumberOfLogicalProcessors / $cpu.NumberOfCores)
 
-    $idle = Get-ShownClock $base
-    [Cs2Test.CpuClock]::Start($step, 1, 1); Start-Sleep -Seconds 4
-    $one = ([Cs2Test.CpuClock]::Stop() | Measure-Object -Maximum).Maximum
-    [Cs2Test.CpuClock]::Start(0, $cpu.NumberOfCores, $step); Start-Sleep -Seconds 3
-    $load = Get-ShownClock $base; Start-Sleep -Seconds 3
-    $all = Get-Average ([Cs2Test.CpuClock]::Stop())
-
     $lines += 'İşlemci: ' + $cpu.Name.Trim() + ', ' + $cpu.NumberOfCores + ' çekirdek'
-    $lines += 'İşlemci saati (ölçülen): tek çekirdek ' + (Format-Number $one) + ' GHz, tüm çekirdekler ' + (Format-Number $all) + ' GHz. Windows göstergesi: boşta ' + (Format-Number $idle) + ' GHz, yükte ' + (Format-Number $load) + ' GHz'
+    if (-not $Quick) {
+        $idle = Get-ShownClock $base
+        [Cs2Test.CpuClock]::Start($step, 1, 1); Start-Sleep -Seconds 4
+        $one = ([Cs2Test.CpuClock]::Stop() | Measure-Object -Maximum).Maximum
+        [Cs2Test.CpuClock]::Start(0, $cpu.NumberOfCores, $step); Start-Sleep -Seconds 3
+        $load = Get-ShownClock $base; Start-Sleep -Seconds 3
+        $all = Get-Average ([Cs2Test.CpuClock]::Stop())
+        $lines += 'İşlemci saati (ölçülen): tek çekirdek ' + (Format-Number $one) + ' GHz, tüm çekirdekler ' + (Format-Number $all) + ' GHz. Windows göstergesi: boşta ' + (Format-Number $idle) + ' GHz, yükte ' + (Format-Number $load) + ' GHz'
+    }
     $lines += "Anakart: $board, BIOS $bios"
     $lines += 'Bellek: ' + $ram.Count + ' × ' + ($ram[0].Capacity / 1GB) + ' GB, ' + $ram[0].ConfiguredClockSpeed + ' MT/s'
     if ($HasNvidia) { $g = $Original.Gpu; $lines += 'Ekran kartı: ' + [Cs2Test.Gpu]::Card + ', sürücü ' + [Cs2Test.Gpu]::Driver + ', çekirdek ' + $g.Core.ToString('+0;-0;0') + ' MHz, bellek ' + ($g.Memory / 2).ToString('+0;-0;0') + ' MHz, güç sınırı ' + ($g.Power / 1000) + ' W' }

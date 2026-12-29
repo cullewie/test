@@ -172,7 +172,7 @@ function draw() {
 }
 
 $("sub").textContent = D.Tarih + " · " + D.Olcumler.flatMap(o => o.Recordings).length + " × 100 saniye kayıt";
-const others = D.Satirlar.filter(r => r !== control), count = v => others.filter(r => r.Verdict === v).length, twice = others.filter(r => r.Verdict === "daha iyi" && r.Sessions > 1);
+const others = D.Satirlar.filter(r => r !== control), count = v => others.filter(r => r.Verdict === v).length, twice = others.filter(r => r.Verdict === "daha iyi" && (r.Sessions > 1 || D.TekOturum));
 if (D.Degisim) {
   const r = others[0], fields = [["PC gecikmesi (ms)", "Latency", 3], ["PC gecikmesi p99 (ms)", "LatencyP99", 2], ["Kareden kareye fark (ms)", "Step", 3], ["Kareden kareye fark p99 (ms)", "StepP99", 2], ["Kare süresi p99 (ms)", "FrameP99", 2], ["En uzun kare (ms)", "Longest", 1], ["4 ms üstü kare", "Over4", 1], ["5 ms üstü kare", "Over5", 1], ["FPS", "Fps", 0], ["%1 low FPS", "Low1", 0], ["%0,1 low FPS", "Low01", 0], ["İşlemci süresi (ms)", "CpuMs", 3], ["Ekran kartı süresi (ms)", "GpuMs", 3], ["DPC (ms/s)", "DpcBusy", 2], ["DPC p99 (µs)", "DpcP99", 1], ["ISR (ms/s)", "IsrBusy", 2], ["ISR p99 (µs)", "IsrP99", 1], ["Ekran kartı çekirdeği (MHz)", "Core", 0], ["Ekran kartı belleği (MHz)", "Memory", 0], ["Ekran kartı gücü (W)", "Watt", 0], ["Ekran kartı sıcaklığı (°C)", "Temperature", 0]];
   $("result").append(el("h2", {}, r ? "Sonra, önceye göre: " + r.Verdict : "Yalnızca önceki durum ölçüldü"));

@@ -1,7 +1,7 @@
 # Tests a set of Windows and driver values that this PC does not have, one command as administrator:
 #   iwr https://raw.githubusercontent.com/cullewie/test/main/test.ps1 -useb | iex
 # Puts the folder app (a copy of cullewie/cs2bench with app\Paket.ps1) into C:\Program Files\cs2bench and starts it.
-# The same command continues an unfinished test. app\Clean.ps1 removes everything afterwards. cekirdek.ps1 starts another test ($Test) through this file.
+# The same command continues an unfinished test. app\Clean.ps1 removes everything afterwards. cekirdek.ps1 and ikisi.ps1 start other tests ($Test) through this file.
 # ASCII only: "iwr | iex" does not keep other letters.
 & {
 $ErrorActionPreference = 'Stop'
@@ -25,7 +25,7 @@ try {
     $app = Join-Path $root 'app'
     # another unfinished test needs its own files, which this copy would replace
     $state = Join-Path $root 'calisma\durum.xml'
-    if ((Test-Path -LiteralPath $state) -and ($Test -ne 'PAKET' -or -not (Select-String -LiteralPath $state -Pattern '<S>PAKET</S>' -SimpleMatch -Quiet))) { throw 'Bitmemis baska bir CS2 testi var. Once onu bitir' }
+    if ((Test-Path -LiteralPath $state) -and -not (Select-String -LiteralPath $state -Pattern "<S>$Test</S>" -SimpleMatch -Quiet)) { throw 'Bitmemis baska bir CS2 testi var. Once onu bitir' }
     [void](New-Item -ItemType Directory -Force $root)
     & $icacls $root /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
     & $icacls $root /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null

@@ -12,6 +12,29 @@ function Set-CoreMask([long]$Mask) {
     if ((Get-CoreMask) -ne $Mask) { throw 'çekirdek maskesi yazılamadı' }
 }
 
+# Every core but the first, one thread per core
+function Get-FreeMask {
+    $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+    if ($cpu.NumberOfLogicalProcessors -ne 2 * $cpu.NumberOfCores) { throw 'SMT kapalı, bu test SMT açıkken ölçer' }
+    $mask = [long]0; for ($i = 2; $i -lt $cpu.NumberOfLogicalProcessors; $i += 2) { $mask += [long]1 -shl $i }
+    $mask
+}
+# One recording with a mask that is written before the map loads. A recording that failed is made once more.
+function New-MaskRecording($Name, $File, [long]$Mask) {
+    foreach ($try in 1, 2) {
+        try {
+            Set-CoreMask $Mask
+            $r = New-Recording $File (Join-Path $Work "kayit\$File.txt")
+            if ((Get-CoreMask) -ne $Mask) { throw 'çekirdek maskesi ölçüm sırasında değişti' }
+            # the frame rate curve shows whether the benchmark map played
+            if ($State.Reference) { $k = [Cs2Test.Frames]::Similarity($State.Reference, $r.Series); if ($k -lt 0.6) { throw ('benchmark haritası oynamadı (benzerlik ' + (Format-Number $k) + ')') } }
+            else { $State.Reference = $r.Series }
+            return $r
+        } catch { if ($try -eq 2 -or -not (Get-Cs2)) { throw }; Write-Log ("  $Name yenileniyor: " + (Get-Message $_)) Yellow; Wait-Until 165 }
+    }
+}
+function Get-RecordingText($r) { 'gecikme ' + (Format-Number $r.Latency) + ' ms, kareden kareye ' + (Format-Number $r.Step '0.000') + ' ms, 4 ms üstü kare ' + $r.Over4 + ', ' + (Format-Number $r.Fps '0') + ' FPS' }
+
 function Measure-Cores($Option, [long]$Mask) {
     Start-Steam
     Start-CapFrameX
@@ -23,28 +46,16 @@ function Measure-Cores($Option, [long]$Mask) {
     for ($i = 0; $i -lt $CoreOrder.Count; $i++) {
         $side = $CoreOrder[$i]; $o = @($Control, $Option)[$side]
         $file = '{0:00}-{1}' -f ($i + 1), @('kontrol', 'cekirdek0-bos')[$side]
-        foreach ($try in 1, 2) {
-            Wait-Until 165
-            try {
-                Set-CoreMask $masks[$side]
-                $r = New-Recording $file (Join-Path $Work "kayit\$file.txt")
-                if ((Get-CoreMask) -ne $masks[$side]) { throw 'çekirdek maskesi ölçüm sırasında değişti' }
-                # the frame rate curve shows whether the benchmark map played
-                if ($State.Reference) { $k = [Cs2Test.Frames]::Similarity($State.Reference, $r.Series); if ($k -lt 0.6) { throw ('benchmark haritası oynamadı (benzerlik ' + (Format-Number $k) + ')') } }
-                else { $State.Reference = $r.Series }
-                break
-            } catch { if ($try -eq 2 -or -not (Get-Cs2)) { throw }; Write-Log ('  kayıt ' + ($i + 1) + ' yenileniyor: ' + (Get-Message $_)) Yellow }
-        }
+        Wait-Until 165
+        $r = New-MaskRecording ('kayıt ' + ($i + 1)) $file $masks[$side]
         $null = $State.Results.Add([pscustomobject]@{ Key = $o.Key; Group = $o.Group; Round = $i + 1; File = $file; Time = (Get-Date -Format 'dd.MM HH:mm'); Recordings = @($r); Trace = $null })
-        Write-Log ('  ' + ($i + 1) + '/' + $CoreOrder.Count + ' ' + $o.Key + ': gecikme ' + (Format-Number $r.Latency) + ' ms, kareden kareye ' + (Format-Number $r.Step '0.000') + ' ms, 4 ms üstü kare ' + $r.Over4 + ', ' + (Format-Number $r.Fps '0') + ' FPS')
+        Write-Log ('  ' + ($i + 1) + '/' + $CoreOrder.Count + ' ' + $o.Key + ': ' + (Get-RecordingText $r))
         $null = Send-Progress
     }
 }
 
 function New-CoreRun($Original) {
-    $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
-    if ($cpu.NumberOfLogicalProcessors -ne 2 * $cpu.NumberOfCores) { throw 'SMT kapalı, bu test SMT açıkken ölçer' }
-    $mask = [long]0; for ($i = 2; $i -lt $cpu.NumberOfLogicalProcessors; $i += 2) { $mask += [long]1 -shl $i }
+    $mask = Get-FreeMask
     $option = New-Option 'MASKE' 'Çekirdek 0 boş'
     $script:Before = $Control; $script:After = $option
     # spread of single recordings in one session, in percent. Measured on 13 sessions on 29.12

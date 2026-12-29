@@ -45,6 +45,8 @@ function Write-Report($Rows) {
         Satirlar = @($Rows); Atlanan = @($State.Skipped)
         Olcumler = @($State.Results | ForEach-Object { $x = $_; [ordered]@{ Key = $x.Key; Round = $x.Round; File = $x.File; Time = $x.Time; Trace = $x.Trace; Recordings = @($x.Recordings) } })
     }
+    # its option is measured in one session only
+    if (Test-BothRun) { $data.TekOturum = $true }
     if (Test-ChangeRun) {
         $data.Degisim = $true; $data.BiosOkundu = [bool]($State.Before.Pc.Hex -and $State.After -and $State.After.Pc.Hex); $data.Degisen = @(Get-Changes)
         if ($State.After) { $data.BilgisayarSonra = @($State.After.Pc.Lines) }

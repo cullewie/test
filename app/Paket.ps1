@@ -109,4 +109,6 @@ function Get-PaketOptions($Paket) {
     if (@($Paket.Boot).Count) { $parts['ZAMAN'] = 'Zamanlayıcı (bcdedit)' }
     New-Option 'PAKET' 'Hepsi birden' @{ T = 'paket'; V = @($parts.Keys) } -Restart
     foreach ($p in $parts.Keys) { New-Option 'PAKET' $parts[$p] @{ T = 'paket'; V = @($p) } -Restart }
+    # Both.ps1
+    New-Option 'IKISI' 'İkisi beraber' @{ T = 'paket'; V = @('YAMA') } -Restart
 }
