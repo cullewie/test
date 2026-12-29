@@ -44,6 +44,7 @@ function Read-Answer($Question) {
 . (Join-Path $PSScriptRoot 'Check.ps1')
 . (Join-Path $PSScriptRoot 'Report.ps1')
 . (Join-Path $PSScriptRoot 'Change.ps1')
+. (Join-Path $PSScriptRoot 'Cores.ps1')
 if (-not ('Cs2Test.Keys' -as [type])) { Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Native.cs'))) -IgnoreWarnings }
 
 $GroupNames = [ordered]@{ NVIDIA = 'NVIDIA ayarları'; WINDOWS = 'Windows ayarları'; CS2 = 'CS2 ayarları'; OC = 'Ekran kartı hız aşırtma' }
@@ -210,11 +211,11 @@ function Complete-Run {
     Restore-Pc
     if (@($State.Results | Where-Object { $_.Key -eq $Control.Key }).Count) {
         $rows = @(Get-Rows)
-        if (Test-ChangeRun) { Show-Comparison $rows }
+        if ((Test-ChangeRun) -or @($State.Groups) -contains 'MASKE') { Show-Comparison $rows }
         else {
             $better = @($rows | Where-Object { $_.Verdict -eq 'daha iyi' -and $_.Sessions -gt 1 } | ForEach-Object { $_.Key })
             if ($State.Skipped.Count) { Write-Log ('Ölçülemeyen: ' + (@($State.Skipped | ForEach-Object { $_.Key }) -join ', ')) Yellow }
-            Write-Log $(if ($better.Count) { 'Mevcut ayarlardan iki ölçümde de iyi çıkan: ' + ($better -join ', ') } else { 'Mevcut ayarlardan iki ölçümde de iyi çıkan seçenek yok' }) Green
+            Write-Log $(if ($better.Count) { 'Ortalamada mevcut ayarlardan iyi çıkan: ' + ($better -join ', ') } else { 'Ortalamada mevcut ayarlardan iyi çıkan seçenek yok' }) Green
         }
         $zip = Write-Report $rows
         Write-Host 'BİTTİ. Sonuç masaüstünde:' -ForegroundColor Green
@@ -311,6 +312,7 @@ function Show-Menu {
         if ($p -match '^[1-7]$') { $p = if ($p -eq '1') { 'HEPSI' } else { $choices[[int]$p - 1] } }
         if ($p -eq 'KONTROL') { Show-Check $original $all; return }
         if ($p -eq 'DEGISTIR') { New-ChangeRun; return }
+        if ($p -eq 'MASKE') { New-CoreRun $original; return }
         if ($p -eq 'HEPSI') { $groups = @($GroupNames.Keys) } elseif ($GroupNames.Contains($p)) { $groups += $p } else { Write-Host "Bilinmeyen seçim: $p" -ForegroundColor Yellow; return }
     }
     if ($groups.Count) { New-Run $groups $original }

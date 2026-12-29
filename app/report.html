@@ -150,7 +150,7 @@ function drawLines() {
   $("lines").replaceChildren(lines("PC gecikmesi (ms)", 1, own, base, key), lines("En uzun kare (ms)", 0, own, base, key));
 }
 
-const columns = [["Seçenek", r => r.Key], ["Sonuç", r => r.Verdict || "–"], ["Oturum", r => r.Sessions],
+const columns = [["Seçenek", r => r.Key], ["Sonuç", r => r.Verdict || "–"], ["Ölçüm", r => r.Sessions],
   ["Gecikme ms", r => num(r.Latency, 3)], ["Fark", r => r === control ? "–" : pct(r.LatencyDiff)], ["Gecikme p99", r => num(r.LatencyP99, 2)],
   ["Kareden kareye ms", r => num(r.Step, 3)], ["Fark", r => r === control ? "–" : pct(r.StepDiff)], ["Kareden kareye p99", r => num(r.StepP99, 2)],
   ["4 ms üstü kare", r => num(r.Over4, 1)], ["En uzun kare ms", r => num(r.Longest, 1)],
@@ -171,7 +171,7 @@ function draw() {
   for (const b of $("filters").children) b.setAttribute("aria-pressed", b.dataset.group === group);
 }
 
-$("sub").textContent = D.Tarih + " · " + D.Olcumler.length + " oturum, oturum başına 2 × 100 saniye kayıt";
+$("sub").textContent = D.Tarih + " · " + D.Olcumler.flatMap(o => o.Recordings).length + " × 100 saniye kayıt";
 const others = D.Satirlar.filter(r => r !== control), count = v => others.filter(r => r.Verdict === v).length, twice = others.filter(r => r.Verdict === "daha iyi" && r.Sessions > 1);
 if (D.Degisim) {
   const r = others[0], fields = [["PC gecikmesi (ms)", "Latency", 3], ["PC gecikmesi p99 (ms)", "LatencyP99", 2], ["Kareden kareye fark (ms)", "Step", 3], ["Kareden kareye fark p99 (ms)", "StepP99", 2], ["Kare süresi p99 (ms)", "FrameP99", 2], ["En uzun kare (ms)", "Longest", 1], ["4 ms üstü kare", "Over4", 1], ["5 ms üstü kare", "Over5", 1], ["FPS", "Fps", 0], ["%1 low FPS", "Low1", 0], ["%0,1 low FPS", "Low01", 0], ["İşlemci süresi (ms)", "CpuMs", 3], ["Ekran kartı süresi (ms)", "GpuMs", 3], ["DPC (ms/s)", "DpcBusy", 2], ["DPC p99 (µs)", "DpcP99", 1], ["ISR (ms/s)", "IsrBusy", 2], ["ISR p99 (µs)", "IsrP99", 1], ["Ekran kartı çekirdeği (MHz)", "Core", 0], ["Ekran kartı belleği (MHz)", "Memory", 0], ["Ekran kartı gücü (W)", "Watt", 0], ["Ekran kartı sıcaklığı (°C)", "Temperature", 0]];
@@ -185,7 +185,7 @@ if (D.Degisim) {
     if (D.Degisen.length) $("changed").append(line("th", ["Ayar", "Önce", "Sonra", "Yer"]), ...D.Degisen.map(d => line("td", [d.Name, d.Before, d.After, d.Menu])));
   }
 } else {
-$("result").append(el("h2", {}, twice.length ? "Mevcut ayarlardan iki ölçümde de iyi çıkan: " + twice.map(r => r.Key).join(", ") : "Mevcut ayarlardan iki ölçümde de iyi çıkan seçenek yok"));
+$("result").append(el("h2", {}, twice.length ? "Ortalamada mevcut ayarlardan iyi çıkan: " + twice.map(r => r.Key).join(", ") : "Ortalamada mevcut ayarlardan iyi çıkan seçenek yok"));
 $("result").append(el("p", { class: "muted" }, others.length + " seçenek: " + ["daha iyi", "fark yok", "daha kötü", "karışık"].filter(count).map(v => count(v) + " " + v).join(", ") + ". Karar PC gecikmesine ve kareden kareye farka göre verilir. Sayılan en küçük fark: gecikmede %" + num(Math.min(...others.map(r => r.LatencyLimit)), 1) + ", kareden kareye farkta %" + num(Math.min(...others.map(r => r.StepLimit)), 1) + "."));
 }
 const groups = Object.keys(D.Gruplar).filter(g => others.some(r => r.Group === g));

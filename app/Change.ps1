@@ -166,8 +166,9 @@ function Get-Verdict($Rows) { ($Rows | Where-Object { $_.Key -eq $After.Key }).V
 function Show-Comparison($Rows) {
     $lines = @(Get-Comparison $Rows)
     if (-not $lines.Count) { Write-Log 'Yalnızca önceki durum ölçüldü' Yellow; return }
-    Write-Log (''.PadRight(30) + 'Önce'.PadLeft(10) + 'Sonra'.PadLeft(10) + 'Fark'.PadLeft(10)) Cyan
-    foreach ($l in $lines) { Write-Log ($l.Name.PadRight(30) + $l.Before.PadLeft(10) + $l.After.PadLeft(10) + $l.Diff.PadLeft(10)) }
+    $w = [math]::Max(10, 2 + [math]::Max($Before.Key.Length, $After.Key.Length))
+    Write-Log (''.PadRight(30) + $Before.Key.PadLeft($w) + $After.Key.PadLeft($w) + 'Fark'.PadLeft(10)) Cyan
+    foreach ($l in $lines) { Write-Log ($l.Name.PadRight(30) + $l.Before.PadLeft($w) + $l.After.PadLeft($w) + $l.Diff.PadLeft(10)) }
     Write-Log ('Sonuç: ' + (Get-Verdict $Rows) + '. ' + (Get-Limits $Rows)) Green
 }
 
