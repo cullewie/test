@@ -46,6 +46,7 @@ function Read-Answer($Question) {
 . (Join-Path $PSScriptRoot 'Change.ps1')
 . (Join-Path $PSScriptRoot 'Cores.ps1')
 . (Join-Path $PSScriptRoot 'Both.ps1')
+. (Join-Path $PSScriptRoot 'Switch.ps1')
 if (-not ('Cs2Test.Keys' -as [type])) { Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Native.cs'))) -IgnoreWarnings }
 
 $GroupNames = [ordered]@{ NVIDIA = 'NVIDIA ayarları'; WINDOWS = 'Windows ayarları'; CS2 = 'CS2 ayarları'; OC = 'Ekran kartı hız aşırtma' }
@@ -68,8 +69,8 @@ function Read-State {
 }
 function Get-BootTime { (Get-CimInstance Win32_OperatingSystem).LastBootUpTime }
 function Wait-Boot {
-    # the ten-minute test: the start of the programs and the warm-up run fill this time
-    if (Test-BothRun) { return }
+    # the start of the programs and the warm-up run fill this time
+    if ((Test-BothRun) -or (Test-SwitchRun)) { return }
     $wait = [int](300 - ((Get-Date) - (Get-BootTime)).TotalSeconds)
     if ($wait -gt 0) { Write-Log "Windows açılışının bitmesi için $wait saniye bekleniyor"; Start-Sleep -Seconds $wait }
 }
@@ -79,7 +80,7 @@ function Register-Continue {
     $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
     $action = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Argument ('-NoProfile ' + $(if ($Window) { '-STA -WindowStyle Hidden ' }) + '-ExecutionPolicy Bypass -File "' + (Join-Path $PSScriptRoot $(if ($Window) { 'Window.ps1' } else { 'Test.ps1' })) + '" -Continue')
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
-    $trigger.Delay = if (Test-BothRun) { 'PT15S' } else { 'PT30S' }
+    $trigger.Delay = if ((Test-BothRun) -or (Test-SwitchRun)) { 'PT15S' } else { 'PT30S' }
     $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -Priority 5
     $null = Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force
@@ -107,6 +108,7 @@ function Get-Minutes($Options) {
 }
 function Get-Remaining {
     if (Test-BothRun) { return 8 }
+    if (Test-SwitchRun) { return [math]::Max(0, [math]::Min($State.Queue.Count * (Get-SwitchMinutes), ($State.Until - (Get-Date)).TotalMinutes)) }
     $keys = @($State.Queue | Where-Object { '?', '!' -notcontains $_.Key } | ForEach-Object { $_.Key })
     $restarts = @($Options | Where-Object { $_.Restart -and $keys -contains $_.Key }).Count
     $keys.Count * $MinutesPerSession + $(if ($restarts) { ($restarts + 1) * $MinutesPerRestart } else { 0 })
@@ -117,11 +119,12 @@ function Restart-For($Key) {
     Restore-Settings -All
     foreach ($o in $Options) { if ($Key -and $o.Key -eq $Key) { foreach ($c in $o.Changes) { if ($c.T -eq 'paket') { Set-Paket $c.V } else { Set-RegOption $c } } } }
     $State.Next = $Key; $State.Restarting = $true; $State.Boot = Get-BootTime
+    if (Test-SwitchRun) { $State.Used = $false }
     Save-State
     Register-Continue
     Write-Log ('YENİDEN BAŞLATILIYOR: ' + $(if ($Key) { $Key } else { 'ilk değerler' }) + '. Oturum açılınca test kendiliğinden devam eder') Yellow
     $script:Restarting = $true
-    shutdown.exe /r /t $(if (Test-BothRun) { 5 } else { 15 }) | Out-Null
+    shutdown.exe /r /t $(if ((Test-BothRun) -or (Test-SwitchRun)) { 5 } else { 15 }) | Out-Null
     if ($LASTEXITCODE -ne 0) { $script:Restarting = $false; throw "bilgisayar yeniden başlatılamadı (shutdown $LASTEXITCODE)" }
 }
 
@@ -133,6 +136,7 @@ function Send-Progress([string]$Zip = '') {
 function Invoke-Step($Item, $Option) {
     Assert-NoFaceit
     $Item.Tries++; $State.Boot = Get-BootTime
+    if (Test-SwitchRun) { $State.Used = $true }
     Save-State
     $number = $State.Results.Count + 1
     $title = $Option.Key + $(if ($Item.Round -gt 1) { ' (doğrulama)' })
@@ -152,7 +156,7 @@ function Invoke-Step($Item, $Option) {
         Write-Log ('  HATA: ' + (Get-Message $_)) Red
         Close-Program cs2
         if ($Item.Tries -ge 2) {
-            if ($Option.Key -eq $Control.Key -or (Test-ChangeRun)) { throw ('mevcut ayarlarla ölçüm iki denemede olmadı: ' + (Get-Message $_)) }
+            if (($Option.Key -eq $Control.Key -and -not (Test-SwitchRun)) -or (Test-ChangeRun)) { throw ('mevcut ayarlarla ölçüm iki denemede olmadı: ' + (Get-Message $_)) }
             $null = $State.Skipped.Add([pscustomobject]@{ Key = $Option.Key; Group = $Option.Group; Reason = (Get-Message $_) })
             $State.Queue.RemoveAt(0); $State.Failures++
             if ($State.Failures -ge 3) { $State.Failures = 0; Save-State; throw 'art arda 3 seçenek ölçülemedi' }
@@ -182,14 +186,21 @@ function Invoke-Queue {
         $option = $Control
         foreach ($o in $Options) { if ($o.Key -eq $item.Key) { $option = $o } }
         $need = if ($option.Restart) { $option.Key } else { '' }
-        if ($State.BootSet -ne $need) { Restart-For $need; return $false }
+        $again = (Test-SwitchRun) -and $State.Used
+        if ($again -and -not (Test-SwitchTime)) {
+            Write-Log ('Saat ' + $State.Until.ToString('HH:mm') + ' sınırı: kalan ' + $State.Queue.Count + ' ölçüm yapılmayacak') Yellow
+            $State.Queue = New-List @()
+            if ($State.BootSet) { Restart-For ''; return $false }
+            Save-State; continue
+        }
+        if ($State.BootSet -ne $need -or $again) { Restart-For $need; return $false }
         Invoke-Step $item $option
     }
     $true
 }
 
 # Puts the PC back into the state before the test: settings, CapFrameX, scheduled task.
-function Restore-Pc { Restore-Settings -All; Restore-CapFrameX; if (-not (Test-Waiting)) { Unregister-Continue } }
+function Restore-Pc { Restore-Settings -All; Restore-CapFrameX; if (Test-SwitchRun) { Start-CoreTask }; if (-not (Test-Waiting)) { Unregister-Continue } }
 function Show-RestartNote { if ($State.BootSet) { Write-Host 'Yeniden başlatma isteyen ayarlar geri yazıldı. Etkili olmaları için bilgisayarı yeniden başlat' -ForegroundColor Yellow } }
 
 function Start-Run {
@@ -198,6 +209,7 @@ function Start-Run {
     try {
         Wait-Boot
         Set-CapFrameXConfig
+        if (Test-SwitchRun) { Stop-CoreTask }
         $done = Invoke-Queue
     } catch { Write-Log ('DURDU: ' + (Get-Message $_)) Red; $null = Send-Progress }
     finally {
@@ -217,6 +229,7 @@ function Complete-Run {
     if (@($State.Results | Where-Object { $_.Key -eq $Control.Key }).Count) {
         $rows = @(Get-Rows)
         if (Test-BothRun) { Show-Both $rows }
+        elseif (Test-SwitchRun) { Show-Switch $rows }
         elseif ((Test-ChangeRun) -or @($State.Groups) -contains 'MASKE') { Show-Comparison $rows }
         else {
             $better = @($rows | Where-Object { $_.Verdict -eq 'daha iyi' -and $_.Sessions -gt 1 } | ForEach-Object { $_.Key })
@@ -320,6 +333,7 @@ function Show-Menu {
         if ($p -eq 'DEGISTIR') { New-ChangeRun; return }
         if ($p -eq 'MASKE') { New-CoreRun $original; return }
         if ($p -eq 'IKISI') { New-BothRun $original; return }
+        if ($p -eq 'YAMA') { New-SwitchRun $original; return }
         if ($p -eq 'HEPSI') { $groups = @($GroupNames.Keys) } elseif ($GroupNames.Contains($p)) { $groups += $p } else { Write-Host "Bilinmeyen seçim: $p" -ForegroundColor Yellow; return }
     }
     if ($groups.Count) { New-Run $groups $original }
@@ -331,7 +345,7 @@ $free = $false
 try { $free = $mutex.WaitOne(0) } catch { $free = $true }
 if (-not $free) { Write-Host 'Test başka bir pencerede çalışıyor' -ForegroundColor Yellow; return }
 $State = Read-State
-$PaketRun = if ($State) { [bool]$State.Original.Paket } else { 'PAKET', 'IKISI' -contains $Test }
+$PaketRun = if ($State) { [bool]$State.Original.Paket } else { 'PAKET', 'IKISI', 'YAMA' -contains $Test }
 if ($PaketRun) { $GroupNames = [ordered]@{ PAKET = 'Ayar paketi' } }
 if ($Status) {
     if (-not $State -and (Test-Path -LiteralPath $DoneFile)) { Copy-Item -LiteralPath $DoneFile (Join-Path $Root 'pencere.json') -Force; return }
@@ -352,14 +366,16 @@ if ($Window) { if ($Phase -ne 'bitti') { Write-Screen (Get-Phase) }; return }
 if (-not $Restarting -and -not (Test-Path -LiteralPath $StateFile)) {
     if ($Zip) {
         $old = @(Get-ChildItem ([Environment]::GetFolderPath('MyDocuments') + '\CapFrameX\Captures') -Filter *.json -Recurse -File -ErrorAction SilentlyContinue).Count
-        $keep = $old -and (Read-Host "CapFrameX ve test dosyaları siliniyor. $old eski CapFrameX kaydı da silinsin mi? Silmek için E yaz") -ne 'E'
+        $keep = $old -and ((Test-SwitchRun) -or (Read-Host "CapFrameX ve test dosyaları siliniyor. $old eski CapFrameX kaydı da silinsin mi? Silmek için E yaz") -ne 'E')
         & $CleanFile -KeepRecordings:$keep
         foreach ($f in [IO.File]::ReadAllText((Join-Path $Root 'temizlik.json')) | ConvertFrom-Json | ForEach-Object { $_ }) { Write-Host "Silinemedi: $f" -ForegroundColor Red }
     }
     Start-Process (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList "-NoLogo -NoProfile -ExecutionPolicy Bypass -File `"$CleanFile`" -Own" -WindowStyle Hidden
 }
 if ($Continue -and -not $Restarting) {
-    if (-not (Test-BothRun)) { $null = Read-Host 'Pencereyi kapatmak için Enter' }
+    # a finished test closes its window: the user is away
+    if ((Test-SwitchRun) -and $Zip) { }
+    elseif (-not (Test-BothRun)) { $null = Read-Host 'Pencereyi kapatmak için Enter' }
     # Clean.ps1 needs some seconds after this window is closed
     elseif ((Read-Host 'Yamaları geri açmak için R yaz, bilgisayar yeniden başlar. Pencereyi kapatmak için Enter') -eq 'R') { shutdown.exe /r /t 10 | Out-Null }
 }

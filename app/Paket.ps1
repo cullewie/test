@@ -22,6 +22,8 @@ function Get-PaketItems {
     New-PaketItem 'CEKIRDEK' 'HKCU:\System\GameConfigStore' 'GameDVR_EFSEFeatureFlags' 0
     # Spectre variant 2 and Meltdown mitigations off, for the time of the measurement only
     foreach ($n in 'FeatureSettingsOverride', 'FeatureSettingsOverrideMask') { New-PaketItem 'YAMA' "$control\Session Manager\Memory Management" $n 3 }
+    # the same two not set: the mitigations as Windows has them by default
+    foreach ($n in 'FeatureSettingsOverride', 'FeatureSettingsOverrideMask') { New-PaketItem 'YAMA-ACIK' "$control\Session Manager\Memory Management" $n $null }
     foreach ($n in 'ExitLatency', 'ExitLatencyCheckEnabled', 'Latency', 'LatencyToleranceDefault', 'LatencyToleranceFSVP', 'LatencyTolerancePerfOverride', 'LatencyToleranceScreenOffIR', 'RtlCapabilityCheckLatency') { New-PaketItem 'DPC' "$control\Power" $n 1 }
     foreach ($n in 'DefaultD3TransitionLatencyActivelyUsed', 'DefaultD3TransitionLatencyIdleLongTime', 'DefaultD3TransitionLatencyIdleMonitorOff', 'DefaultD3TransitionLatencyIdleNoContext', 'DefaultD3TransitionLatencyIdleShortTime', 'DefaultD3TransitionLatencyIdleVeryLongTime',
         'DefaultLatencyToleranceIdle0', 'DefaultLatencyToleranceIdle0MonitorOff', 'DefaultLatencyToleranceIdle1', 'DefaultLatencyToleranceIdle1MonitorOff', 'DefaultLatencyToleranceMemory', 'DefaultLatencyToleranceNoContext', 'DefaultLatencyToleranceNoContextMonitorOff',
@@ -111,4 +113,7 @@ function Get-PaketOptions($Paket) {
     foreach ($p in $parts.Keys) { New-Option 'PAKET' $parts[$p] @{ T = 'paket'; V = @($p) } -Restart }
     # Both.ps1
     New-Option 'IKISI' 'İkisi beraber' @{ T = 'paket'; V = @('YAMA') } -Restart
+    # Switch.ps1: the state that this PC does not have
+    if (@($Paket.Items | Where-Object { $_.Part -eq 'YAMA' -and $_.Value -eq 3 }).Count -eq 2) { New-Option 'YAMA' 'CPU yamaları açık' @{ T = 'paket'; V = @('YAMA-ACIK') } -Restart }
+    else { New-Option 'YAMA' 'CPU yamaları kapalı' @{ T = 'paket'; V = @('YAMA') } -Restart }
 }
